@@ -32,10 +32,11 @@
   .btn-guardar{width:100%;margin-top:18px;background:var(--texto)}
   .opc{font-size:12px;opacity:.7}
   h2{font-size:18px;margin:0 0 10px}
-  .fila{display:grid;grid-template-columns:auto 1fr auto;gap:4px 10px;padding:10px 0;border-top:2px solid var(--borde);font-size:14px}
+  .fila{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 0;border-top:2px solid var(--borde);font-size:14px;white-space:nowrap}
   .fila:first-of-type{border-top:0}
-  .fila .monto{text-align:right;font-size:16px}
-  .fila .det{grid-column:1 / -1;font-size:12px;opacity:.75;word-break:break-word}
+  .fila .desc{overflow:hidden;text-overflow:ellipsis}
+  .fila .monto{text-align:right;font-size:15px}
+  #reloj{font-size:14px;margin:-8px 0 14px;opacity:.85}
   .vacio{font-size:14px;opacity:.7}
   .total{background:var(--total);color:#fff;text-align:center;padding:26px 14px 34px;margin:0 0 16px;border-radius:18px}
   .scroll{overflow-x:auto}
@@ -47,13 +48,14 @@
   tfoot td{border-bottom:0;border-top:3px solid var(--texto);font-size:15px}
   main{padding-bottom:24px}
   .total .etq{font-size:20px;letter-spacing:.08em}
-  .total .num{font-size:clamp(46px,14vw,84px);font-weight:900;line-height:1.1;margin-top:6px;word-break:break-all}
+  .total .num{font-size:clamp(34px,10vw,60px);font-weight:900;line-height:1.1;margin-top:6px;word-break:break-all}
   .aviso{background:#FFF3CD;border:2px solid #FFB703;border-radius:10px;padding:10px;font-size:13px;margin-bottom:16px;display:none}
 </style>
 </head>
 <body>
 <main>
   <h1>PRESUPUESTO MENSUAL</h1>
+  <div id="reloj" aria-live="off"></div>
 
   <div class="aviso" id="aviso">FALTA PEGAR LA URL DE APPS SCRIPT EN EL ARCHIVO (VARIABLE SCRIPT_URL).</div>
 
@@ -87,7 +89,7 @@
   </section>
 
   <section class="card">
-    <h2>ULTIMOS GASTOS</h2>
+    <h2>GASTOS DEL DIA</h2>
     <div id="lista"><p class="vacio">CARGANDO...</p></div>
   </section>
 
@@ -111,13 +113,33 @@
 <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
 <script>
 /* ====== CONFIGURACION: pegá acá la URL de tu Apps Script (termina en /exec) ====== */
-const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbwJ8FlrRezzoOxT25aZ_V4HYDoBju2eQjXVftIbggR425E_tqP0a3I_kvBfEkvW4k93gg/exec';
+const SCRIPT_URL = ' https://docs.google.com/spreadsheets/d/10oBLL9hfklaIaeW181lZF2gkJmn1uymXmckW6gd7szY/edit';
 /* ================================================================================= */
 
 const $ = id => document.getElementById(id);
 const fmt = n => '$ ' + Number(n).toLocaleString('es-AR', {minimumFractionDigits:2, maximumFractionDigits:2});
 const configurado = () => SCRIPT_URL.startsWith('https://script.google.com');
-const hoy = () => { const d = new Date(); return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); };
+const TZ = 'America/Argentina/Buenos_Aires';
+function partesAR(){
+  const o = {}; new Intl.DateTimeFormat('es-AR',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).forEach(p => o[p.type]=p.value);
+  return o;
+}
+const hoy = () => { const o = partesAR(); return o.year+'-'+o.month+'-'+o.day; };
+const hoyDMA = () => { const o = partesAR(); return o.day+'/'+o.month+'/'+o.year; };
+const corta = f => { const m = String(f).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[1].padStart(2,'0')+'/'+m[2].padStart(2,'0')+'/'+m[3].slice(2) : String(f); };
+let ultimo = null, diaActual = hoy();
+function reloj(){
+  const ahora = new Date();
+  const f = new Intl.DateTimeFormat('es-AR',{timeZone:TZ,weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(ahora);
+  const h = new Intl.DateTimeFormat('es-AR',{timeZone:TZ,hour:'2-digit',minute:'2-digit',second:'2-digit',hour12:false}).format(ahora);
+  $('reloj').textContent = f.toUpperCase() + ' - ' + h;
+  const d = hoy();
+  if(d !== diaActual){
+    if($('fecha').value === diaActual) $('fecha').value = d;
+    diaActual = d;
+    if(ultimo) pintar(ultimo);
+  }
+}
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function estado(msg, error){ const e=$('estado'); e.textContent=msg; e.className=error?'error':''; }
@@ -134,7 +156,7 @@ function pintarTabla(rows){
     if(k < x.kd){ x.kd = k; x.desde = r.fecha; }
     if(k > x.kh){ x.kh = k; x.hasta = r.fecha; }
   });
-  const rango = x => x.desde === x.hasta ? x.desde : x.desde + ' AL ' + x.hasta;
+  const rango = x => x.desde === x.hasta ? corta(x.desde) : corta(x.desde) + ' AL ' + corta(x.hasta);
   const nombres = Object.keys(g).sort((a,b) => g[b].total - g[a].total);
   if(!nombres.length){ $('tabla').innerHTML = '<tr><td colspan="4" class="vacio">TODAVIA NO HAY GASTOS CARGADOS.</td></tr>'; $('pie').innerHTML=''; return; }
   $('tabla').innerHTML = nombres.map(n =>
@@ -143,13 +165,14 @@ function pintarTabla(rows){
   $('pie').innerHTML = '<tr><td>TOTAL</td><td>'+cant+'</td><td></td><td>'+fmt(tot)+'</td></tr>';
 }
 function pintar(data){
+  ultimo = data;
   pintarTabla(data.rows);
   $('total').textContent = fmt(data.total);
-  const l = $('lista');
-  if(!data.rows.length){ l.innerHTML = '<p class="vacio">TODAVIA NO HAY GASTOS CARGADOS.</p>'; return; }
-  l.innerHTML = data.rows.slice(-8).reverse().map(r =>
-    '<div class="fila"><span>'+esc(r.fecha)+'</span><span>'+esc(r.categoria)+'</span><span class="monto">'+fmt(r.monto)+'</span>'+
-    (r.descripcion ? '<span class="det">'+esc(r.descripcion)+'</span>' : '')+'</div>').join('');
+  const l = $('lista'), hoyTxt = hoyDMA();
+  const delDia = data.rows.filter(r => String(r.fecha).trim() === hoyTxt || corta(r.fecha) === corta(hoyTxt)).reverse();
+  if(!delDia.length){ l.innerHTML = '<p class="vacio">HOY TODAVIA NO HAY GASTOS CARGADOS.</p>'; return; }
+  l.innerHTML = delDia.map(r =>
+    '<div class="fila"><span>'+corta(r.fecha)+'</span><span class="desc">'+esc(r.descripcion||'-')+'</span><span class="monto">'+fmt(r.monto)+'</span></div>').join('');
 }
 async function actualizar(){
   if(!configurado()) return;
@@ -255,6 +278,7 @@ $('inCamara').addEventListener('change', e => { procesar(e.target.files[0]); e.t
 
 /* ---------- Inicio ---------- */
 $('fecha').value = hoy();
+reloj(); setInterval(reloj, 1000);
 if(!configurado()) $('aviso').style.display='block';
 actualizar();
 setInterval(actualizar, 8000);
