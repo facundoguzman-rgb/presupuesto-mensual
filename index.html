@@ -202,13 +202,17 @@ $('btnGuardar').addEventListener('click', async () => {
   $('btnGuardar').disabled = true; estado('GUARDANDO...');
   try{
     const r = await fetch(SCRIPT_URL, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-      body: JSON.stringify({fecha: d+'/'+m+'/'+y, categoria: $('categoria').value.trim(), monto: monto, descripcion: $('descripcion').value.trim()})});
+      body: JSON.stringify({fecha: d+'/'+m+'/'+y, categoria: $('categoria').value.trim(), monto: monto, descripcion: $('descripcion').value.trim(),
+        foto: fotoDataUrl ? fotoDataUrl.split(',')[1] : null, mime: 'image/jpeg'})});
     const res = await r.json();
     if(!res.ok) throw new Error(res.error || 'ERROR');
     pintar(res);
     $('categoria').value=''; $('monto').value=''; $('descripcion').value=''; $('fecha').value=hoy();
     $('vista').style.display='none';
-    estado('GUARDADO');
+    const conFoto = !!fotoDataUrl; fotoDataUrl = null;
+    if(!conFoto) estado('GUARDADO');
+    else if(res.foto && res.foto.ok) estado('GUARDADO. FOTO GUARDADA EN DRIVE COMO: ' + res.foto.nombre);
+    else estado('GASTO GUARDADO, PERO LA FOTO NO SE PUDO GUARDAR EN DRIVE.', true);
   }catch(e){ estado('NO SE PUDO GUARDAR. REVISA LA CONEXION Y LA URL.', true); }
   $('btnGuardar').disabled = false;
 });
@@ -223,6 +227,21 @@ function reducir(file, max){
       c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
       const x = c.getContext('2d'); x.filter = 'grayscale(1) contrast(1.4)'; x.drawImage(img,0,0,c.width,c.height);
       URL.revokeObjectURL(url); ok(c);
+    };
+    img.onerror = () => fail(new Error('IMG'));
+    img.src = url;
+  });
+}
+let fotoDataUrl = null;   // foto a guardar en Drive junto con el gasto
+function aJpeg(file, max){
+  return new Promise((ok, fail) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max/Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width*k); c.height = Math.round(img.height*k);
+      c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(url); ok(c.toDataURL('image/jpeg', 0.85));
     };
     img.onerror = () => fail(new Error('IMG'));
     img.src = url;
@@ -258,6 +277,8 @@ async function procesar(file){
   $('vista').src = URL.createObjectURL(file); $('vista').style.display='block';
   $('btnCarga').disabled = $('btnCamara').disabled = true;
   estado('LEYENDO EL TICKET... PUEDE TARDAR UNOS SEGUNDOS');
+  fotoDataUrl = null;
+  try{ fotoDataUrl = await aJpeg(file, 2000); }catch(e){ fotoDataUrl = null; }
   try{
     const canvas = await reducir(file, 1600);
     const r = await Tesseract.recognize(canvas, 'spa');
